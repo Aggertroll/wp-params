@@ -183,7 +183,7 @@ function wkurz(p) {
   return out.join(" · ");
 }
 function karte(p) {
-  return h("div", { class: "karte", onclick: () => detailAnsicht(p.code) },
+  return h("div", { class: "karte", onclick: () => { letzteSuche = ""; detailAnsicht(p.code); } },
     h("div", {}, h("span", { class: "code" }, p.code), "  ", p.name, p.warn ? " ⚠️" : "", p.konflikt ? " ❗" : ""),
     h("div", { class: "werte" }, wkurz(p) || "–"),
     h("div", { class: "klein" }, gruppe(p) + (p.bem ? " · " + p.bem.slice(0, 80) : "")));
