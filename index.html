@@ -89,6 +89,18 @@ async function encryptObj(obj) {
   return { v: 1, iter: S.iter, salt: S.salt, iv: b64e(iv), ct: b64e(new Uint8Array(ct)) };
 }
 
+// Gleiches Geraet + gleicher Wert aus verschiedenen Blaettern (z. B. ZH in WP- und ZH-Blatt) -> ein Eintrag
+function dedupeWerte(d) {
+  for (const p of d.params) {
+    const out = [];
+    for (const w of p.werte) {
+      const x = out.find(o => o.g === w.g && o.v === w.v);
+      if (x) { if (!x.q.split("+").includes(w.q)) x.q += "+" + w.q; } else out.push(w);
+    }
+    p.werte = out;
+  }
+}
+
 // ---------- GitHub ----------
 const API = () => `https://api.github.com/repos/${S.repo}/contents/params.enc`;
 const HDR = () => ({ Authorization: "Bearer " + S.token, Accept: "application/vnd.github+json" });
@@ -98,7 +110,7 @@ async function ladeViaApi() {
   const j = await r.json();
   const env = JSON.parse(new TextDecoder().decode(b64d(j.content.replace(/\n/g, ""))));
   const obj = await decryptEnv(env);
-  S.sha = j.sha; S.data = obj.data; S.readonly = false;
+  S.sha = j.sha; S.data = obj.data; dedupeWerte(S.data); S.readonly = false;
 }
 async function speichern() {
   const env = await encryptObj({ repo: S.repo, token: S.token, data: S.data });
@@ -137,7 +149,7 @@ async function entsperren(pw, name, still) {
   S.pw = pw; S.name = name; S.key = null;
   try {
     const obj = await decryptEnv(S.env);
-    S.repo = obj.repo; S.token = obj.token; S.data = obj.data; S.readonly = true; S.sha = null;
+    S.repo = obj.repo; S.token = obj.token; S.data = obj.data; dedupeWerte(S.data); S.readonly = true; S.sha = null;
   } catch {
     localStorage.removeItem(PW_KEY); status("");
     loginAnsicht("Passwort falsch."); return false;
@@ -192,7 +204,7 @@ function karte(p) {
 // ---------- Detail / Bearbeiten ----------
 function detailAnsicht(code, edit = false) {
   const p = S.data.params.find(x => x.code === code);
-  const mehrQ = new Set(p.werte.map(w => w.q)).size > 1;
+  const mehrQ = new Set(p.werte.map(w => w.g)).size < p.werte.length;
   const inW = p.werte.map(w => h("input", { type: "text", value: w.v, disabled: !edit, "data-i": "w" }));
   const fMin = h("input", { type: "text", value: p.min, disabled: !edit, placeholder: "–" });
   const fMax = h("input", { type: "text", value: p.max, disabled: !edit, placeholder: "–" });
