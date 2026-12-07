@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="WP-Param">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b1f3a">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<title>WP-Parameter</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; }
+  body { background: #0b1f3a; color: #e8eef7; font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+         padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  #app { max-width: 720px; margin: 0 auto; padding: 12px; }
+  input, textarea, button { font: inherit; font-size: 16px; }
+  input[type=text], input[type=password], textarea { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #2c4a73;
+         background: #12294a; color: #fff; outline: none; }
+  input:disabled, textarea:disabled { background: #0e2240; color: #cfdcf0; border-color: #1c3558; opacity: 1; -webkit-text-fill-color: #cfdcf0; }
+  input:focus:not(:disabled), textarea:focus:not(:disabled) { border-color: #6cb4ee; }
+  button { background: #2a6fb0; color: #fff; border: 0; border-radius: 10px; padding: 12px 16px; cursor: pointer; }
+  button.sek { background: #1d3a62; }
+  button.rot { background: #a33; }
+  button:disabled { opacity: .4; }
+  .row { display: flex; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+  .row > button { flex: 1; }
+  .karte { background: #12294a; border-radius: 12px; padding: 12px; margin: 8px 0; cursor: pointer; }
+  .karte:active { background: #183760; }
+  .code { font-family: ui-monospace, Menlo, monospace; font-weight: 700; color: #6cb4ee; }
+  .klein { font-size: 13px; color: #9fb4d0; }
+  .werte { font-family: ui-monospace, Menlo, monospace; font-size: 14px; margin-top: 4px; }
+  .warn { background: #6b1b1b; border: 1px solid #e24; border-radius: 10px; padding: 10px; margin: 10px 0; }
+  .konf { background: #5a4a10; border: 1px solid #e2b; border-color: #d9a400; border-radius: 10px; padding: 10px; margin: 10px 0; }
+  .mark { color: #ff8; }
+  label { display: block; font-size: 13px; color: #9fb4d0; margin: 12px 0 4px; }
+  .wzeile { display: grid; grid-template-columns: 90px 1fr; gap: 8px; align-items: center; margin: 6px 0; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  pre { white-space: pre-wrap; margin: 0; font-family: inherit; }
+  .logzeile { border-bottom: 1px solid #1d3a62; padding: 8px 0; }
+  #status { position: sticky; top: 0; z-index: 5; padding: 6px 10px; border-radius: 8px; margin-bottom: 8px; font-size: 14px; display: none; }
+  #status.ok { display: block; background: #1d5a2e; } #status.err { display: block; background: #7a1f1f; } #status.info { display: block; background: #1d3a62; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="app"><div id="status"></div><div id="view"></div></div>
+<script>
+"use strict";
+const PW_KEY = "wp-params-pw", NAME_KEY = "wp-params-name";
+const S = { key: null, salt: null, iter: 0, sha: null, token: "", repo: "", data: null, pw: "", name: "", readonly: true };
+const $ = id => document.getElementById(id);
+const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const b64e = u => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, ""); else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+}
+function status(txt, typ = "info", ms = 0) {
+  const s = $("status"); s.textContent = txt; s.className = txt ? typ : "";
+  if (ms) setTimeout(() => { if (s.textContent === txt) status(""); }, ms);
+}
+function show(...nodes) { const v = $("view"); v.replaceChildren(...nodes.flat(2).filter(n => n != null && n !== false)); window.scrollTo(0, 0); }
+
+// ---------- Krypto ----------
+async function deriveKey(pw, salt, iter) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt: b64d(salt), iterations: iter, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function decryptEnv(env) {
+  if (S.salt !== env.salt || S.iter !== env.iter || !S.key) { S.key = await deriveKey(S.pw, env.salt, env.iter); S.salt = env.salt; S.iter = env.iter; }
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(env.iv) }, S.key, b64d(env.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+async function encryptObj(obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, S.key, new TextEncoder().encode(JSON.stringify(obj)));
+  return { v: 1, iter: S.iter, salt: S.salt, iv: b64e(iv), ct: b64e(new Uint8Array(ct)) };
+}
+
+// ---------- GitHub ----------
+const API = () => `https://api.github.com/repos/${S.repo}/contents/params.enc`;
+const HDR = () => ({ Authorization: "Bearer " + S.token, Accept: "application/vnd.github+json" });
+async function ladeViaApi() {
+  const r = await fetch(API() + "?ref=main&t=" + Date.now(), { headers: HDR(), cache: "no-store" });
+  if (!r.ok) throw new Error("API " + r.status);
+  const j = await r.json();
+  const env = JSON.parse(new TextDecoder().decode(b64d(j.content.replace(/\n/g, ""))));
+  const obj = await decryptEnv(env);
+  S.sha = j.sha; S.data = obj.data; S.readonly = false;
+}
+async function speichern() {
+  const env = await encryptObj({ repo: S.repo, token: S.token, data: S.data });
+  const body = { message: "update", content: b64e(new TextEncoder().encode(JSON.stringify(env))), sha: S.sha, branch: "main" };
+  const r = await fetch(API(), { method: "PUT", headers: { ...HDR(), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (r.status === 409 || r.status === 422) { const e = new Error("KONFLIKT"); e.konflikt = true; throw e; }
+  if (!r.ok) throw new Error("API " + r.status);
+  S.sha = (await r.json()).content.sha;
+}
+
+// ---------- Start / Entsperren ----------
+async function start() {
+  S.name = localStorage.getItem(NAME_KEY) || "";
+  status("Lade …");
+  let env;
+  try { env = await (await fetch("params.enc", { cache: "no-cache" })).json(); }
+  catch { status("params.enc nicht erreichbar (online?)", "err"); return; }
+  S.env = env;
+  const pw = localStorage.getItem(PW_KEY);
+  if (pw && S.name) { if (await entsperren(pw, S.name, true)) return; }
+  loginAnsicht();
+  status("");
+}
+function loginAnsicht(fehler = "") {
+  const pw = h("input", { type: "password", id: "pw", placeholder: "Passwort", autocomplete: "current-password" });
+  const nm = h("input", { type: "text", id: "nm", placeholder: "Dein Name (fürs Log)", value: S.name, autocapitalize: "words" });
+  const go = async () => { go_.disabled = true; await entsperren(pw.value, nm.value.trim(), false); go_.disabled = false; };
+  const go_ = h("button", { onclick: go }, "Öffnen");
+  pw.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  show(h("h1", {}, "WP-Parameter"), h("div", { class: "klein" }, "Passwort einmal pro Gerät"), h("div", { style: "height:12px" }), pw, h("div", { style: "height:8px" }), nm,
+       h("div", { class: "row" }, go_), fehler ? h("div", { class: "warn" }, fehler) : null);
+}
+async function entsperren(pw, name, still) {
+  if (!pw || !name) { if (!still) loginAnsicht("Passwort und Name eingeben."); return false; }
+  status("Entschlüssele …");
+  S.pw = pw; S.name = name; S.key = null;
+  try {
+    const obj = await decryptEnv(S.env);
+    S.repo = obj.repo; S.token = obj.token; S.data = obj.data; S.readonly = true; S.sha = null;
+  } catch {
+    localStorage.removeItem(PW_KEY); status("");
+    loginAnsicht("Passwort falsch."); return false;
+  }
+  localStorage.setItem(PW_KEY, pw); localStorage.setItem(NAME_KEY, name);
+  if (S.token) {
+    try { await ladeViaApi(); } catch (e) { status("Nur Lesen (Stand der Webseite): " + e.message, "err"); S.readonly = true; }
+  }
+  if (!S.readonly) status("");
+  sucheAnsicht();
+  return true;
+}
+
+// ---------- Suche ----------
+const norm = s => (s || "").toLowerCase();
+function hay(p) {
+  return norm([p.code, p.code.replace("-", ""), p.name, p.alt_namen.join(" "), p.section, p.options, p.bem, p.einheit, p.sheets.join(" "),
+               p.werte.map(w => w.g + " " + w.v).join(" ")].join(" "));
+}
+const hc = new WeakMap();   // Suchtext-Cache, gehört nicht in die gespeicherten Daten
+let letzteSuche = "";
+function sucheAnsicht() {
+  const inp = h("input", { type: "text", id: "q", placeholder: "Code oder Text …", value: letzteSuche, autocomplete: "off", autocorrect: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search" });
+  const res = h("div");
+  const zeige = () => {
+    letzteSuche = inp.value;
+    const toks = norm(inp.value).split(/\s+/).filter(Boolean);
+    let list = S.data.params;
+    if (toks.length) list = list.filter(p => { let t = hc.get(p); if (!t) hc.set(p, t = hay(p)); return toks.every(k => t.includes(k)); });
+    const max = 50;
+    res.replaceChildren(...[h("div", { class: "klein" }, `${list.length} Treffer`),
+      ...list.slice(0, max).map(p => karte(p)),
+      list.length > max ? h("div", { class: "klein" }, `… ${list.length - max} weitere, Suche eingrenzen`) : null].filter(Boolean));
+  };
+  inp.addEventListener("input", zeige);
+  show(inp, res);
+  zeige(); inp.focus();
+}
+const gruppe = p => p.sheets.map(s => ({ "Wärme-Mgr.": "WM", "Kaskaden-Mgr.": "KM", "Heizkreise": "HK" }[s] || s)).join(" + ");
+function wkurz(p) {
+  const seen = new Set(); const out = [];
+  for (const w of p.werte) { const k = w.g + w.v; if (seen.has(k)) continue; seen.add(k); out.push(w.g + " " + w.v); }
+  return out.join(" · ");
+}
+function karte(p) {
+  return h("div", { class: "karte", onclick: () => detailAnsicht(p.code) },
+    h("div", {}, h("span", { class: "code" }, p.code), "  ", p.name, p.warn ? " ⚠️" : "", p.konflikt ? " ❗" : ""),
+    h("div", { class: "werte" }, wkurz(p) || "–"),
+    h("div", { class: "klein" }, gruppe(p) + (p.bem ? " · " + p.bem.slice(0, 80) : "")));
+}
+
+// ---------- Detail / Bearbeiten ----------
+function detailAnsicht(code, edit = false) {
+  const p = S.data.params.find(x => x.code === code);
+  const mehrQ = new Set(p.werte.map(w => w.q)).size > 1;
+  const inW = p.werte.map(w => h("input", { type: "text", value: w.v, disabled: !edit, "data-i": "w" }));
+  const fMin = h("input", { type: "text", value: p.min, disabled: !edit, placeholder: "–" });
+  const fMax = h("input", { type: "text", value: p.max, disabled: !edit, placeholder: "–" });
+  const fEin = h("input", { type: "text", value: p.einheit, disabled: !edit, placeholder: "–" });
+  const fBem = h("textarea", { rows: 5, disabled: !edit }, p.bem);
+  fBem.value = p.bem;
+
+  const sichern = h("button", { onclick: async () => {
+    const neu = { werte: inW.map(i => i.value.trim()), min: fMin.value.trim(), max: fMax.value.trim(), einheit: fEin.value.trim(), bem: fBem.value };
+    const diffs = [];
+    p.werte.forEach((w, i) => { if (w.v !== neu.werte[i]) diffs.push({ feld: "Wert " + w.g + (mehrQ ? " (" + w.q + ")" : ""), alt: w.v, neu: neu.werte[i], set: () => { w.v = neu.werte[i]; } }); });
+    for (const f of ["min", "max", "einheit", "bem"])
+      if (p[f] !== neu[f]) diffs.push({ feld: { min: "Min", max: "Max", einheit: "Einheit", bem: "Bemerkungen" }[f], alt: p[f], neu: neu[f], set: () => { p[f] = neu[f]; } });
+    if (!diffs.length) { status("Keine Änderung.", "info", 2000); detailAnsicht(code); return; }
+    const ts = new Date().toISOString();
+    const snap = JSON.stringify(S.data);
+    diffs.forEach(d => { d.set(); S.data.log.push({ ts, code, feld: d.feld, alt: d.alt, neu: d.neu, wer: S.name }); });
+    hc.delete(p);
+    sichern.disabled = true; status("Speichere …");
+    try { await speichern(); status("Gespeichert ✓", "ok", 2500); detailAnsicht(code); }
+    catch (e) {
+      S.data = JSON.parse(snap);
+      if (e.konflikt) {
+        status("Zwischenzeitlich von jemand anderem geändert – neu geladen. Bitte Änderung erneut eingeben.", "err");
+        try { await ladeViaApi(); } catch {}
+        detailAnsicht(code);
+      } else { status("Speichern fehlgeschlagen: " + e.message + " (nichts gespeichert)", "err"); sichern.disabled = false; }
+    }
+  } }, "Sichern");
+
+  const kopf = h("div", { class: "row" }, h("button", { class: "sek", onclick: sucheAnsicht }, "‹ Suche"),
+    h("button", { class: "sek", onclick: () => logAnsicht(code) }, "Log"));
+  const btns = edit
+    ? h("div", { class: "row" }, sichern, h("button", { class: "sek", onclick: () => detailAnsicht(code) }, "Abbrechen"))
+    : h("div", { class: "row" }, h("button", { onclick: () => detailAnsicht(code, true), disabled: S.readonly }, S.readonly ? "Bearbeiten (nur Lesen)" : "Bearbeiten"));
+
+  show(kopf,
+    h("h1", {}, h("span", { class: "code" }, p.code), "  ", p.name),
+    h("div", { class: "klein" }, gruppe(p) + (p.section ? " · " + p.section : "") + (p.alt_namen.length ? " · auch: " + p.alt_namen.join(" | ") : "")),
+    p.warn ? h("div", { class: "warn" }, "⚠️ ", p.warn) : null,
+    p.konflikt ? h("div", { class: "konf" }, "❗ Quellenkonflikt: ", p.konflikt) : null,
+    p.options ? [h("label", {}, "Optionen"), h("pre", {}, p.options)] : null,
+    h("label", {}, "Aktueller Wert"),
+    p.werte.length ? p.werte.map((w, i) => h("div", { class: "wzeile" }, h("div", {}, w.g, mehrQ ? h("div", { class: "klein" }, w.q) : null), inW[i])) : h("div", { class: "klein" }, "kein Wert in Excel"),
+    h("div", { class: "grid3" }, h("div", {}, h("label", {}, "Min"), fMin), h("div", {}, h("label", {}, "Max"), fMax), h("div", {}, h("label", {}, "Einheit"), fEin)),
+    h("label", {}, "Bemerkungen"), fBem,
+    p.ebene && p.ebene.length ? h("div", { class: "klein", style: "margin-top:10px" }, "PW-Ebene (Excel-Markierung): " + p.ebene.join(", ")) : null,
+    btns);
+}
+
+// ---------- Log ----------
+function fmtTs(ts) {
+  if (ts.length === 10) return ts.split("-").reverse().join(".");
+  return new Date(ts).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
+}
+function logAnsicht(code) {
+  const l = S.data.log.map((e, i) => ({ e, i })).filter(x => x.e.code === code)
+    .sort((a, b) => (b.e.ts > a.e.ts ? 1 : b.e.ts < a.e.ts ? -1 : b.i - a.i));
+  show(h("div", { class: "row" }, h("button", { class: "sek", onclick: () => detailAnsicht(code) }, "‹ Zurück")),
+    h("h1", {}, "Log ", h("span", { class: "code" }, code)),
+    l.length ? l.map(({ e }) => h("div", { class: "logzeile" },
+      h("div", { class: "klein" }, fmtTs(e.ts) + " · " + e.wer),
+      e.feld !== undefined
+        ? h("div", {}, h("b", {}, e.feld + ": "), h("span", { class: "klein" }, e.alt === "" ? "(leer)" : e.alt), " → ", e.neu === "" ? "(leer)" : e.neu)
+        : h("div", {}, [e.text, e.aend && "· " + e.aend, e.erl && "· " + e.erl].filter(Boolean).join(" ")))) : h("div", { class: "klein" }, "Noch keine Einträge."));
+}
+
+start();
+</script>
+</body>
+</html>

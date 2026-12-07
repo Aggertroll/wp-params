@@ -1,0 +1,5 @@
+*.numbers
+*.xlsx
+.DS_Store
+klartext/
+__pycache__/
