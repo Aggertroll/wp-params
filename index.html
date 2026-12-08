@@ -210,15 +210,16 @@ function detailAnsicht(code, edit = false) {
   const fMax = h("input", { type: "text", value: p.max, disabled: !edit, placeholder: "–" });
   const fEin = h("input", { type: "text", value: p.einheit, disabled: !edit, placeholder: "–" });
   const fName = h("input", { type: "text", value: p.name, disabled: !edit });
+  const fSec = h("input", { type: "text", value: p.section || "", disabled: !edit, placeholder: "–" });
   const fBem = h("textarea", { rows: 5, disabled: !edit }, p.bem);
   fBem.value = p.bem;
 
   const sichern = h("button", { onclick: async () => {
-    const neu = { werte: inW.map(i => i.value.trim()), min: fMin.value.trim(), max: fMax.value.trim(), einheit: fEin.value.trim(), bem: fBem.value, name: fName.value.trim() };
+    const neu = { werte: inW.map(i => i.value.trim()), min: fMin.value.trim(), max: fMax.value.trim(), einheit: fEin.value.trim(), bem: fBem.value, name: fName.value.trim(), section: fSec.value.trim() };
     const diffs = [];
     p.werte.forEach((w, i) => { if (w.v !== neu.werte[i]) diffs.push({ feld: "Wert " + w.g + (mehrQ ? " (" + w.q + ")" : ""), alt: w.v, neu: neu.werte[i], set: () => { w.v = neu.werte[i]; } }); });
-    for (const f of ["name", "min", "max", "einheit", "bem"])
-      if (p[f] !== neu[f]) diffs.push({ feld: { name: "Bezeichnung", min: "Min", max: "Max", einheit: "Einheit", bem: "Bemerkungen" }[f], alt: p[f], neu: neu[f], set: () => { p[f] = neu[f]; } });
+    for (const f of ["name", "section", "min", "max", "einheit", "bem"])
+      if ((p[f] || "") !== neu[f]) diffs.push({ feld: { name: "Bezeichnung", section: "Unterzeile", min: "Min", max: "Max", einheit: "Einheit", bem: "Bemerkungen" }[f], alt: p[f] || "", neu: neu[f], set: () => { p[f] = neu[f]; } });
     if (!diffs.length) { status("Keine Änderung.", "info", 2000); detailAnsicht(code); return; }
     const ts = new Date().toISOString();
     const snap = JSON.stringify(S.data);
@@ -244,7 +245,7 @@ function detailAnsicht(code, edit = false) {
 
   show(kopf,
     h("h1", {}, h("span", { class: "code" }, p.code), edit ? null : "  " + p.name),
-    edit ? [h("label", {}, "Bezeichnung"), fName] : null,
+    edit ? [h("label", {}, "Bezeichnung"), fName, h("label", {}, "Unterzeile (nach " + gruppe(p) + " ·)"), fSec] : null,
     h("div", { class: "klein" }, gruppe(p) + (p.section ? " · " + p.section : "") + (p.alt_namen.length ? " · auch: " + p.alt_namen.join(" | ") : "")),
     p.warn ? h("div", { class: "warn" }, "⚠️ ", p.warn) : null,
     p.konflikt ? h("div", { class: "konf" }, "❗ Quellenkonflikt: ", p.konflikt) : null,
