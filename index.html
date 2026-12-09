@@ -41,6 +41,9 @@
   .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
   h1 { font-size: 20px; margin: 4px 0 2px; }
   pre { white-space: pre-wrap; margin: 0; font-family: inherit; }
+  .etiketten { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+  .etikett { background: #e6e9ee; color: #1f2329; border-radius: 6px; padding: 3px 8px; font-size: 14px; line-height: 1.3; }
+  .etikett b { font-weight: 700; margin-left: 2px; }
   .logzeile { border-bottom: 1px solid #1d3a62; padding: 8px 0; }
   #status { position: sticky; top: 0; z-index: 5; padding: 6px 10px; border-radius: 8px; margin-bottom: 8px; font-size: 14px; display: none; }
   #status.ok { display: block; background: #1d5a2e; } #status.err { display: block; background: #7a1f1f; } #status.info { display: block; background: #1d3a62; }
@@ -191,13 +194,13 @@ function sucheAnsicht() {
 const gruppe = p => p.sheets.map(s => ({ "Wärme-Mgr.": "WM", "Kaskaden-Mgr.": "KM", "Heizkreise": "HK" }[s] || s)).join(" + ");
 function wkurz(p) {
   const seen = new Set(); const out = [];
-  for (const w of p.werte) { const k = w.g + w.v; if (seen.has(k)) continue; seen.add(k); out.push(w.g + " " + w.v); }
-  return out.join(" · ");
+  for (const w of p.werte) { const k = w.g + w.v; if (seen.has(k)) continue; seen.add(k); out.push(h("span", { class: "etikett" }, w.g + ":", h("b", {}, " " + w.v))); }
+  return out;
 }
 function karte(p) {
   return h("div", { class: "karte", onclick: () => { letzteSuche = ""; detailAnsicht(p.code); } },
     h("div", {}, h("span", { class: "code" }, p.code), "  ", p.name, p.warn ? " ⚠️" : "", p.konflikt ? " ❗" : ""),
-    h("div", { class: "werte" }, wkurz(p) || "–"),
+    (w => w.length ? h("div", { class: "etiketten" }, w) : h("div", { class: "werte" }, "–"))(wkurz(p)),
     h("div", { class: "klein" }, gruppe(p) + (p.bem ? " · " + p.bem.slice(0, 80) : "")));
 }
 
