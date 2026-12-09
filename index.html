@@ -229,7 +229,7 @@ function detailAnsicht(code, edit = false) {
     diffs.forEach(d => { d.set(); S.data.log.push({ ts, code, feld: d.feld, alt: d.alt, neu: d.neu, wer: S.name }); });
     hc.delete(p);
     sichern.disabled = true; status("Speichere …");
-    try { await speichern(); status("Gespeichert ✓", "ok", 2500); detailAnsicht(code); }
+    try { await speichern(); status("Gespeichert ✓", "ok", 2500); sucheAnsicht(); }
     catch (e) {
       S.data = JSON.parse(snap);
       if (e.konflikt) {
