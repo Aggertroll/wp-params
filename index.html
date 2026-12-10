@@ -175,7 +175,12 @@ function hay(p) {
 const hc = new WeakMap();   // Suchtext-Cache, gehört nicht in die gespeicherten Daten
 let letzteSuche = "";
 function sucheAnsicht() {
-  const inp = h("input", { type: "text", id: "q", placeholder: "Code oder Text …", value: letzteSuche, autocomplete: "off", autocorrect: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search" });
+  const inp = h("input", { type: "text", id: "q", placeholder: "Code oder Text …", value: letzteSuche, autocomplete: "off", autocorrect: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search", inputmode: "numeric" });
+  const tg = h("button", { class: "sek", style: "flex:0 0 auto;min-width:64px", onclick: () => {
+    const num = inp.getAttribute("inputmode") === "numeric";
+    inp.setAttribute("inputmode", num ? "text" : "numeric"); tg.textContent = num ? "123" : "Abc";
+    inp.blur(); inp.focus();
+  } }, "Abc");
   const res = h("div");
   const zeige = () => {
     letzteSuche = inp.value;
@@ -188,7 +193,7 @@ function sucheAnsicht() {
       list.length > max ? h("div", { class: "klein" }, `… ${list.length - max} weitere, Suche eingrenzen`) : null].filter(Boolean));
   };
   inp.addEventListener("input", zeige);
-  show(inp, res);
+  show(h("div", { style: "display:flex;gap:8px" }, inp, tg), res);
   zeige(); inp.focus();
 }
 const gruppe = p => p.sheets.map(s => ({ "Wärme-Mgr.": "WM", "Kaskaden-Mgr.": "KM", "Heizkreise": "HK" }[s] || s)).join(" + ");
