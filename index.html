@@ -193,7 +193,9 @@ function sucheAnsicht() {
       list.length > max ? h("div", { class: "klein" }, `… ${list.length - max} weitere, Suche eingrenzen`) : null].filter(Boolean));
   };
   inp.addEventListener("input", zeige);
-  show(h("div", { style: "display:flex;gap:8px" }, inp, tg), res);
+  const lg = h("button", { class: "sek", style: "flex:0 0 auto", onclick: () => { letzteSuche = inp.value; logGesamtAnsicht(); } }, "LOG");
+  inp.style.minWidth = "0";
+  show(h("div", { style: "display:flex;gap:8px" }, inp, tg, lg), res);
   zeige(); inp.focus();
 }
 const gruppe = p => p.sheets.map(s => ({ "Wärme-Mgr.": "WM", "Kaskaden-Mgr.": "KM", "Heizkreise": "HK" }[s] || s)).join(" + ");
@@ -281,6 +283,21 @@ function logAnsicht(code) {
       e.feld !== undefined
         ? h("div", {}, h("b", {}, e.feld + ": "), h("span", { class: "klein" }, e.alt === "" ? "(leer)" : e.alt), " → ", e.neu === "" ? "(leer)" : e.neu)
         : h("div", {}, [e.text, e.aend && "· " + e.aend, e.erl && "· " + e.erl].filter(Boolean).join(" ")))) : h("div", { class: "klein" }, "Noch keine Einträge."));
+}
+
+function logGesamtAnsicht() {
+  const name = c => { const p = S.data.params.find(x => x.code === c); return p ? p.name : ""; };
+  const l = S.data.log.map((e, i) => ({ e, i }))
+    .sort((a, b) => (b.e.ts > a.e.ts ? 1 : b.e.ts < a.e.ts ? -1 : b.i - a.i));
+  show(h("div", { class: "row" }, h("button", { class: "sek", onclick: sucheAnsicht }, "‹ Zurück")),
+    h("h1", {}, "Gesamt-Log"),
+    h("div", { class: "klein" }, l.length + " Einträge"),
+    l.map(({ e }) => h("div", { class: "logzeile" },
+      h("div", { class: "klein" }, fmtTs(e.ts) + " · " + e.wer),
+      h("div", {}, h("span", { class: "code" }, e.code || "–"), "  ", h("b", {}, name(e.code))),
+      e.feld !== undefined
+        ? h("div", {}, h("span", { class: "klein" }, e.feld + ": "), h("span", { class: "klein" }, e.alt === "" ? "(leer)" : e.alt), " → ", e.neu === "" ? "(leer)" : e.neu)
+        : h("div", {}, [e.text, e.aend && "· " + e.aend, e.erl && "· " + e.erl].filter(Boolean).join(" ")))));
 }
 
 start();
