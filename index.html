@@ -94,6 +94,8 @@ async function encryptObj(obj) {
 
 // Gleiches Geraet + gleicher Wert aus verschiedenen Blaettern (z. B. ZH in WP- und ZH-Blatt) -> ein Eintrag
 function dedupeWerte(d) {
+  if (!d.params.some(p => p.code === "99-999"))   // Memo-Eintrag: Bemerkung bearbeiten -> landet im Log
+    d.params.push({ code: "99-999", name: "Notiz (nur für Memos, siehe Log)", alt_namen: ["memo"], section: "", sheets: [], options: "", ebene: [], werte: [], bem: "", min: "", max: "", einheit: "", warn: "", konflikt: "" });
   for (const p of d.params) {
     const out = [];
     for (const w of p.werte) {
